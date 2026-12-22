@@ -518,5 +518,58 @@ describe('Check Constraint Validator', () => {
         it('should handle NOT with identifier', () => {
             expect(validateCheckConstraint('NOT is_deleted')).toBe(true);
         });
+
+        it('should not leak undefined into string token values when tokenizing unclosed strings', () => {
+            const testCases = ["a '", "b 'unclosed"];
+            const errorMessages = testCases.map(
+                (expr) => validateCheckConstraintWithDetails(expr).error
+            );
+
+            for (const message of errorMessages) {
+                expect(message).not.toContain('undefined');
+            }
+
+            expect(errorMessages).toEqual([
+                "Unexpected string ''' - expected an operator",
+                "Unexpected string ''unclosed' - expected an operator",
+            ]);
+        });
+
+        it('should return accurate error details when encountering an unterminated double-quoted identifier', () => {
+            const result = validateCheckConstraintWithDetails('status "');
+            expect(result).toEqual({
+                isValid: false,
+                error: "Unexpected identifier '\"' - expected an operator",
+                position: 7,
+            });
+        });
+
+        it('should properly terminate double-quoted identifiers and preserve subsequent tokens', () => {
+            expect(validateCheckConstraint('("price" > 0)')).toBe(true);
+            expect(validateCheckConstraint('"price" >')).toBe(false);
+        });
+
+        it('should extract backtick identifier without appending undefined when unterminated at end of expression', () => {
+            const input = 'column_a `unterminated';
+            const res = validateCheckConstraintWithDetails(input);
+
+            const extractedToken = res.error?.match(/'([^']+)'/)?.[1] ?? '';
+            expect(extractedToken).toBe('`unterminated');
+            expect(extractedToken.endsWith('undefined')).toBe(false);
+        });
+
+        it('should tokenize MySQL-style backtick identifiers without consuming subsequent operators or parentheses', () => {
+            const validResult = validateCheckConstraintWithDetails(
+                "(`status` = 'active') OR (`priority` >= 1)"
+            );
+            expect(validResult).toEqual({ isValid: true });
+
+            const invalidResult =
+                validateCheckConstraintWithDetails('`status` =');
+            expect(invalidResult.isValid).toBe(false);
+            expect(invalidResult.error).toContain(
+                "operator '=' requires a value after it"
+            );
+        });
     });
 });
