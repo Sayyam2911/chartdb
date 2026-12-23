@@ -1,5 +1,5 @@
-import type { Diagram } from '@/lib/domain';
-import { DatabaseType } from '@/lib/domain';
+import type { DBTable, Diagram } from '@/lib/domain';
+import { DatabaseType, DBCustomTypeKind } from '@/lib/domain';
 import { describe, it, expect } from 'vitest';
 import { applyDBMLChanges } from '../apply-dbml';
 
@@ -2413,5 +2413,300 @@ describe('Apply DBML Changes - relationships', () => {
         // IDs should be mapped to source IDs
         expect(result.relationships![0].sourceTableId).toBe('table2-source-id');
         expect(result.relationships![0].targetTableId).toBe('table1-source-id');
+    });
+});
+
+describe('Apply DBML Changes - custom types', () => {
+    it('should preserve composite custom types from source diagram when applying DBML changes', () => {
+        const sourceDiagram: Diagram = {
+            id: 'source-diagram-1',
+            name: 'Source Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [
+                {
+                    id: 'composite-type-1',
+                    name: 'address_type',
+                    schema: 'public',
+                    kind: DBCustomTypeKind.composite,
+                    fields: [
+                        { field: 'street', type: 'text' },
+                        { field: 'city', type: 'text' },
+                    ],
+                },
+            ],
+        };
+
+        const targetDiagram: Diagram = {
+            id: 'target-diagram-1',
+            name: 'Target Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [
+                {
+                    id: 'enum-type-1',
+                    name: 'user_status',
+                    schema: 'public',
+                    kind: DBCustomTypeKind.enum,
+                    values: ['active', 'inactive'],
+                },
+            ],
+        };
+
+        const result = applyDBMLChanges({ sourceDiagram, targetDiagram });
+
+        expect(result.customTypes).toEqual([
+            {
+                id: 'composite-type-1',
+                name: 'address_type',
+                schema: 'public',
+                kind: DBCustomTypeKind.composite,
+                fields: [
+                    { field: 'street', type: 'text' },
+                    { field: 'city', type: 'text' },
+                ],
+            },
+            {
+                id: 'enum-type-1',
+                name: 'user_status',
+                schema: 'public',
+                kind: DBCustomTypeKind.enum,
+                values: ['active', 'inactive'],
+            },
+        ]);
+    });
+
+    it('should preserve source custom type ID when updating matching custom types from DBML', () => {
+        const sourceDiagram: Diagram = {
+            id: 'source-diagram-enum',
+            name: 'Source Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [
+                {
+                    id: 'source-enum-id',
+                    name: 'user_role',
+                    schema: 'public',
+                    kind: DBCustomTypeKind.enum,
+                    values: ['admin', 'user'],
+                },
+            ],
+        };
+
+        const targetDiagram: Diagram = {
+            id: 'target-diagram-enum',
+            name: 'Target Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [
+                {
+                    id: 'target-enum-id',
+                    name: 'user_role',
+                    schema: 'public',
+                    kind: DBCustomTypeKind.enum,
+                    values: ['admin', 'user', 'guest'],
+                },
+            ],
+        };
+
+        const result = applyDBMLChanges({ sourceDiagram, targetDiagram });
+
+        expect(result.customTypes).toEqual([
+            {
+                id: 'source-enum-id',
+                name: 'user_role',
+                schema: 'public',
+                kind: DBCustomTypeKind.enum,
+                values: ['admin', 'user', 'guest'],
+            },
+        ]);
+    });
+});
+
+describe('Apply DBML Changes - dependencies', () => {
+    it('should map table references in newly added dependencies to existing source table IDs', () => {
+        const sourceTableUsers: DBTable = {
+            id: 'source-table-users-id',
+            name: 'users',
+            schema: 'public',
+            x: 0,
+            y: 0,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 1000,
+        };
+
+        const sourceTableOrders: DBTable = {
+            id: 'source-table-orders-id',
+            name: 'orders',
+            schema: 'public',
+            x: 100,
+            y: 100,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 1000,
+        };
+
+        const sourceDiagram: Diagram = {
+            id: 'source-diagram-2',
+            name: 'Source Diagram 2',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [sourceTableUsers, sourceTableOrders],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [],
+        };
+
+        const targetTableUsers: DBTable = {
+            id: 'target-table-users-id',
+            name: 'users',
+            schema: 'public',
+            x: 0,
+            y: 0,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 2000,
+        };
+
+        const targetTableOrders: DBTable = {
+            id: 'target-table-orders-id',
+            name: 'orders',
+            schema: 'public',
+            x: 100,
+            y: 100,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 2000,
+        };
+
+        const targetDiagram: Diagram = {
+            id: 'target-diagram-2',
+            name: 'Target Diagram 2',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [targetTableUsers, targetTableOrders],
+            relationships: [],
+            dependencies: [
+                {
+                    id: 'target-dep-1',
+                    schema: 'public',
+                    tableId: 'target-table-users-id',
+                    dependentSchema: 'public',
+                    dependentTableId: 'target-table-orders-id',
+                    createdAt: 2000,
+                },
+            ],
+            areas: [],
+            customTypes: [],
+        };
+
+        const result = applyDBMLChanges({ sourceDiagram, targetDiagram });
+
+        expect(result.dependencies).toEqual([
+            {
+                id: 'target-dep-1',
+                schema: 'public',
+                tableId: 'source-table-users-id',
+                dependentSchema: 'public',
+                dependentTableId: 'source-table-orders-id',
+                createdAt: 2000,
+            },
+        ]);
+    });
+});
+
+describe('Apply DBML Changes - comments', () => {
+    it('should update table comments with comments from target diagram', () => {
+        const sourceTable: DBTable = {
+            id: 'source-table-id',
+            name: 'users',
+            schema: 'public',
+            x: 0,
+            y: 0,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 1000,
+            comments: 'Old table comment',
+        };
+
+        const sourceDiagram: Diagram = {
+            id: 'source-diagram-table',
+            name: 'Source Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [sourceTable],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [],
+        };
+
+        const targetTable: DBTable = {
+            id: 'target-table-id',
+            name: 'users',
+            schema: 'public',
+            x: 0,
+            y: 0,
+            fields: [],
+            indexes: [],
+            color: '#ffffff',
+            isView: false,
+            createdAt: 2000,
+            comments: 'New table comment from DBML',
+        };
+
+        const targetDiagram: Diagram = {
+            id: 'target-diagram-table',
+            name: 'Target Diagram',
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2025-01-01T00:00:00.000Z'),
+            databaseType: DatabaseType.POSTGRESQL,
+            tables: [targetTable],
+            relationships: [],
+            dependencies: [],
+            areas: [],
+            customTypes: [],
+        };
+
+        const result = applyDBMLChanges({ sourceDiagram, targetDiagram });
+
+        expect(result.tables?.[0]?.comments).toBe(
+            'New table comment from DBML'
+        );
     });
 });

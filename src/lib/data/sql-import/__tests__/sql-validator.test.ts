@@ -142,4 +142,27 @@ FROM towers t;
         expect(result.fixedSQL).toContain('::DECIMAL');
         expect(result.fixedSQL).toContain('::geometry');
     });
+
+    it('should validate CockroachDB using PostgreSQL dialect rules', () => {
+        const sql = 'CREATE TABLE users (id SERIAL PRIMARY KEY);';
+        const result = validateSQL(sql, DatabaseType.COCKROACHDB);
+
+        expect(result.isValid).toBe(true);
+        expect(result.errors).toEqual([]);
+        expect(result.warnings).toEqual([
+            {
+                message: 'Found 1 table to import.',
+                type: 'compatibility',
+            },
+        ]);
+    });
+
+    it('should validate MariaDB SQL using MySQL dialect rules', () => {
+        const sql = 'CREATE TABLE accounts (id INT PRIMARY KEY);';
+        const result = validateSQL(sql, DatabaseType.MARIADB);
+
+        expect(result.isValid).toBe(true);
+        expect(result.errors).toEqual([]);
+        expect(result.tableCount).toBe(1);
+    });
 });

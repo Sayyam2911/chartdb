@@ -50,6 +50,26 @@ describe('dedupeSvgInlineStyles', () => {
             '[data-s="0"]{fill: rgb(1, 2, 3);}'
         );
     });
+
+    it('injects the hoisted style tag only into the outermost svg element', () => {
+        const svg =
+            '<svg id="root"><svg id="nested"><rect style="fill: red;" /></svg></svg>';
+        const out = dedupeSvgInlineStyles(svg);
+
+        expect(out).toBe(
+            '<svg id="root"><style>[data-s="0"]{fill: red;}</style><svg id="nested"><rect data-s="0" /></svg></svg>'
+        );
+    });
+
+    it('preserves escaped xml entity sequences without double-unescaping in style attributes', () => {
+        const svg =
+            '<svg><path style="content: &amp;quot;hello&amp;quot;;" /></svg>';
+        const out = dedupeSvgInlineStyles(svg);
+
+        expect(out).toContain(
+            '<style>[data-s="0"]{content: &amp;quot;hello&amp;quot;;}</style>'
+        );
+    });
 });
 
 describe('dedupeSvgDataUrlStyles', () => {
@@ -69,6 +89,16 @@ describe('dedupeSvgDataUrlStyles', () => {
         );
         expect(dedupeSvgDataUrlStyles('data:image/svg+xml;base64,AAAA')).toBe(
             'data:image/svg+xml;base64,AAAA'
+        );
+    });
+
+    it('deduplicates inline styles in svg data urls containing embedded base64 images', () => {
+        const output = dedupeSvgDataUrlStyles(
+            'data:image/svg+xml;charset=utf-8,<svg><image href="data:image/png;base64,iVBORw" style="opacity: 0.5;" /></svg>'
+        );
+
+        expect(decodeURIComponent(output)).toBe(
+            'data:image/svg+xml;charset=utf-8,<svg><style>[data-s="0"]{opacity: 0.5;}</style><image href="data:image/png;base64,iVBORw" data-s="0" /></svg>'
         );
     });
 });

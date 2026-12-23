@@ -160,6 +160,84 @@ Note note_1750185617764 {
             const parser = new Parser();
             expect(() => parser.parse(sanitized, 'dbmlv2')).not.toThrow();
         });
+
+        it('lays out imported tables horizontally in rows of four', async () => {
+            const dbml = `
+        Table users {
+            id int [pk]
+        }
+        Table posts {
+            id int [pk]
+        }
+    `;
+
+            const diagram = await importDBMLToDiagram(dbml, {
+                databaseType: DatabaseType.POSTGRESQL,
+            });
+
+            expect(diagram.tables).toHaveLength(2);
+            expect(diagram.tables?.[0].x).toBe(0);
+            expect(diagram.tables?.[0].y).toBe(0);
+            expect(diagram.tables?.[1].x).toBe(300);
+            expect(diagram.tables?.[1].y).toBe(0);
+        });
+
+        it('resolves unqualified relationship endpoint to default schema when another schema has a table with the same name', async () => {
+            const dbml = `
+        Table "custom"."users" {
+            id int [pk]
+        }
+        Table users {
+            id int [pk]
+        }
+        Table posts {
+            id int [pk]
+            user_id int
+        }
+        Ref: posts.user_id > users.id
+    `;
+
+            const diagram = await importDBMLToDiagram(dbml, {
+                databaseType: DatabaseType.SQL_SERVER,
+            });
+
+            const defaultUsersTable = diagram.tables?.find(
+                (t) => t.name === 'users' && t.schema === 'dbo'
+            );
+            expect(defaultUsersTable).toBeDefined();
+            expect(diagram.relationships).toHaveLength(1);
+            expect(diagram.relationships?.[0].targetSchema).toBe('dbo');
+            expect(diagram.relationships?.[0].targetTableId).toBe(
+                defaultUsersTable?.id
+            );
+        });
+
+        it('resolves column with schema-prefixed enum type name to custom enum', async () => {
+            const dbml = `
+        enum auth.user_role {
+            admin
+            member
+            guest
+        }
+
+        Table users {
+            id int [pk]
+            role "auth.user_role"
+        }
+    `;
+
+            const diagram = await importDBMLToDiagram(dbml, {
+                databaseType: DatabaseType.POSTGRESQL,
+            });
+
+            const usersTable = diagram.tables?.find((t) => t.name === 'users');
+            expect(usersTable).toBeDefined();
+
+            const roleField = usersTable?.fields.find((f) => f.name === 'role');
+            expect(roleField).toBeDefined();
+            expect(roleField?.type.id).toBe('user_role');
+            expect(roleField?.type.name).toBe('user_role');
+        });
     });
 
     describe('sanitizeDBML', () => {

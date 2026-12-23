@@ -175,6 +175,47 @@ describe('applyIds', () => {
             expect(result.tables?.[0].id).toBe('target-table-1'); // Should keep target ID
             expect(result.tables?.[0].name).toBe('orders');
         });
+
+        it('maps table IDs when target diagram relies on its database type default schema', () => {
+            const sourceDiagram = createBaseDiagram({
+                databaseType: DatabaseType.POSTGRESQL,
+                tables: [
+                    createTable({
+                        id: 'source-table-1',
+                        name: 'users',
+                        schema: 'dbo',
+                        fields: [
+                            createField({
+                                id: 'source-field-1',
+                                name: 'id',
+                            }),
+                        ],
+                    }),
+                ],
+            });
+
+            const targetDiagram = createBaseDiagram({
+                databaseType: DatabaseType.SQL_SERVER,
+                tables: [
+                    createTable({
+                        id: 'target-table-1',
+                        name: 'users',
+                        schema: null,
+                        fields: [
+                            createField({
+                                id: 'target-field-1',
+                                name: 'id',
+                            }),
+                        ],
+                    }),
+                ],
+            });
+
+            const result = applyIds({ sourceDiagram, targetDiagram });
+
+            expect(result.tables?.[0].id).toBe('source-table-1');
+            expect(result.tables?.[0].fields[0].id).toBe('source-field-1');
+        });
     });
 
     describe('field ID mapping', () => {
@@ -425,6 +466,40 @@ describe('applyIds', () => {
                 'source-field-1'
             );
         });
+
+        it('does not map relationship IDs when diagrams have different database default schemas', () => {
+            const sourceDiagram = createBaseDiagram({
+                databaseType: DatabaseType.POSTGRESQL,
+                relationships: [
+                    createRelationship({
+                        id: 'source-rel-1',
+                        name: 'fk_orders_users',
+                        sourceTableId: 'source-table-orders',
+                        sourceFieldId: 'source-field-orders-user_id',
+                        targetTableId: 'source-table-users',
+                        targetFieldId: 'source-field-users-id',
+                    }),
+                ],
+            });
+
+            const targetDiagram = createBaseDiagram({
+                databaseType: DatabaseType.SQL_SERVER,
+                relationships: [
+                    createRelationship({
+                        id: 'target-rel-1',
+                        name: 'fk_orders_users',
+                        sourceTableId: 'target-table-orders',
+                        sourceFieldId: 'target-field-orders-user_id',
+                        targetTableId: 'target-table-users',
+                        targetFieldId: 'target-field-users-id',
+                    }),
+                ],
+            });
+
+            const result = applyIds({ sourceDiagram, targetDiagram });
+
+            expect(result.relationships?.[0].id).toBe('target-rel-1');
+        });
     });
 
     describe('dependency ID mapping', () => {
@@ -490,6 +565,86 @@ describe('applyIds', () => {
                 'source-table-1'
             );
         });
+
+        it('preserves distinct dependency IDs for multiple dependencies from the same table in the same schema', () => {
+            const sourceDiagram = createBaseDiagram({
+                tables: [
+                    createTable({
+                        id: 'source-table-view',
+                        name: 'order_summary',
+                        schema: 'public',
+                        isView: true,
+                    }),
+                    createTable({
+                        id: 'source-table-users',
+                        name: 'users',
+                        schema: 'public',
+                    }),
+                    createTable({
+                        id: 'source-table-orders',
+                        name: 'orders',
+                        schema: 'public',
+                    }),
+                ],
+                dependencies: [
+                    createDependency({
+                        id: 'source-dep-users',
+                        tableId: 'source-table-view',
+                        dependentTableId: 'source-table-users',
+                    }),
+                    createDependency({
+                        id: 'source-dep-orders',
+                        tableId: 'source-table-view',
+                        dependentTableId: 'source-table-orders',
+                    }),
+                ],
+            });
+
+            const targetDiagram = createBaseDiagram({
+                tables: [
+                    createTable({
+                        id: 'target-table-view',
+                        name: 'order_summary',
+                        schema: 'public',
+                        isView: true,
+                    }),
+                    createTable({
+                        id: 'target-table-users',
+                        name: 'users',
+                        schema: 'public',
+                    }),
+                    createTable({
+                        id: 'target-table-orders',
+                        name: 'orders',
+                        schema: 'public',
+                    }),
+                ],
+                dependencies: [
+                    createDependency({
+                        id: 'target-dep-users',
+                        tableId: 'target-table-view',
+                        dependentTableId: 'target-table-users',
+                    }),
+                    createDependency({
+                        id: 'target-dep-orders',
+                        tableId: 'target-table-view',
+                        dependentTableId: 'target-table-orders',
+                    }),
+                ],
+            });
+
+            const result = applyIds({ sourceDiagram, targetDiagram });
+
+            const depUsers = result.dependencies?.find(
+                (d) => d.dependentTableId === 'source-table-users'
+            );
+            const depOrders = result.dependencies?.find(
+                (d) => d.dependentTableId === 'source-table-orders'
+            );
+
+            expect(depUsers?.id).toBe('source-dep-users');
+            expect(depOrders?.id).toBe('source-dep-orders');
+        });
     });
 
     describe('custom type ID mapping', () => {
@@ -526,6 +681,36 @@ describe('applyIds', () => {
                 'guest',
                 'moderator',
             ]); // Should keep target's values
+        });
+
+        it('maps custom type IDs when target custom type relies on the database default schema', () => {
+            const sourceDiagram = createBaseDiagram({
+                databaseType: DatabaseType.POSTGRESQL,
+                customTypes: [
+                    createCustomType({
+                        id: 'source-type-status',
+                        name: 'user_status',
+                        schema: 'public',
+                        values: ['active', 'inactive'],
+                    }),
+                ],
+            });
+
+            const targetDiagram = createBaseDiagram({
+                databaseType: DatabaseType.POSTGRESQL,
+                customTypes: [
+                    createCustomType({
+                        id: 'target-type-status',
+                        name: 'user_status',
+                        schema: null,
+                        values: ['active', 'inactive', 'pending'],
+                    }),
+                ],
+            });
+
+            const result = applyIds({ sourceDiagram, targetDiagram });
+
+            expect(result.customTypes?.[0].id).toBe('source-type-status');
         });
     });
 

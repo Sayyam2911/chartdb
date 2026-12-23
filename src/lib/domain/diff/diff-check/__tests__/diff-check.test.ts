@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateDiff } from '../diff-check';
+import { generateDiff, getDiffMapKey } from '../diff-check';
 import type { Diagram } from '@/lib/domain/diagram';
 import type { DBTable } from '@/lib/domain/db-table';
 import type { DBField } from '@/lib/domain/db-field';
@@ -250,6 +250,46 @@ describe('generateDiff', () => {
             expect((widthDiff as TableDiffChanged)?.oldValue).toBe(100);
             expect((widthDiff as TableDiffChanged)?.newValue).toBe(200);
         });
+
+        it('should detect added check constraints when comparing table contents', () => {
+            const oldDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        checkConstraints: [],
+                    }),
+                ],
+            });
+            const newDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        checkConstraints: [
+                            {
+                                id: 'cc-1',
+                                expression: 'age >= 18',
+                                createdAt: Date.now(),
+                            },
+                        ],
+                    }),
+                ],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            const key = getDiffMapKey({
+                diffObject: 'checkConstraint',
+                objectId: 'cc-1',
+            });
+            expect(result.diffMap.has(key)).toBe(true);
+            const diff = result.diffMap.get(key);
+            expect(diff).toBeDefined();
+            expect(diff?.type).toBe('added');
+            expect(result.changedCheckConstraints.get('cc-1')).toBe(true);
+        });
     });
 
     describe('Field Diffing', () => {
@@ -334,6 +374,101 @@ describe('generateDiff', () => {
             expect(diff).toBeDefined();
             expect(diff?.type).toBe('changed');
             expect((diff as FieldDiffChanged)?.attribute).toBe('type');
+        });
+
+        it('should not detect isArray changes when field auto-increment is true and isArray is false in both diagrams', () => {
+            const oldField = createMockField({
+                id: 'field-1',
+                name: 'id',
+                increment: true,
+                isArray: false,
+            });
+            const newField = createMockField({
+                id: 'field-1',
+                name: 'id',
+                increment: true,
+                isArray: false,
+            });
+
+            const oldDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        fields: [oldField],
+                    }),
+                ],
+            });
+            const newDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        fields: [newField],
+                    }),
+                ],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            const key = getDiffMapKey({
+                diffObject: 'field',
+                objectId: 'field-1',
+                attribute: 'isArray',
+            });
+            expect(result.diffMap.has(key)).toBe(false);
+            expect(result.changedFields.has('field-1')).toBe(false);
+            expect(result.diffMap.size).toBe(0);
+        });
+
+        it('should detect field precision change when scale is not defined', () => {
+            const oldField = createMockField({
+                id: 'field-1',
+                name: 'amount',
+                precision: 10,
+            });
+            const newField = createMockField({
+                id: 'field-1',
+                name: 'amount',
+                precision: 20,
+            });
+
+            const oldDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        fields: [oldField],
+                    }),
+                ],
+            });
+            const newDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        fields: [newField],
+                    }),
+                ],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            const key = getDiffMapKey({
+                diffObject: 'field',
+                objectId: 'field-1',
+                attribute: 'precision',
+            });
+            expect(result.diffMap.has(key)).toBe(true);
+            const diff = result.diffMap.get(key);
+            expect(diff).toBeDefined();
+            expect(diff?.type).toBe('changed');
+            if (diff?.type === 'changed') {
+                expect(diff.oldValue).toBe(10);
+                expect(diff.newValue).toBe(20);
+            }
         });
     });
 
@@ -824,6 +959,124 @@ describe('generateDiff', () => {
             );
             expect(added.length).toBe(0);
             expect(removed.length).toBe(0);
+        });
+
+        it('should match indexes with non-unique names by field IDs instead of matching the first index found', () => {
+            const oldIndex1 = createMockIndex({
+                id: 'idx-old-1',
+                name: 'idx_shared',
+                fieldIds: ['field-1'],
+                comments: 'index 1',
+            });
+            const oldIndex2 = createMockIndex({
+                id: 'idx-old-2',
+                name: 'idx_shared',
+                fieldIds: ['field-2'],
+                comments: 'index 2',
+            });
+
+            const newIndex1 = createMockIndex({
+                id: 'idx-new-1',
+                name: 'idx_shared',
+                fieldIds: ['field-1'],
+                comments: 'index 1',
+            });
+            const newIndex2 = createMockIndex({
+                id: 'idx-new-2',
+                name: 'idx_shared',
+                fieldIds: ['field-2'],
+                comments: 'index 2 updated',
+            });
+
+            const oldDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        indexes: [oldIndex1, oldIndex2],
+                    }),
+                ],
+            });
+            const newDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        indexes: [newIndex1, newIndex2],
+                    }),
+                ],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            const commentsKey = getDiffMapKey({
+                diffObject: 'index',
+                objectId: 'idx-old-2',
+                attribute: 'comments',
+            });
+            const commentsDiff = result.diffMap.get(commentsKey);
+            expect(commentsDiff).toBeDefined();
+            expect(commentsDiff?.type).toBe('changed');
+            if (commentsDiff?.type === 'changed') {
+                expect(commentsDiff.newValue).toBe('index 2 updated');
+            }
+
+            const fieldIdsKey = getDiffMapKey({
+                diffObject: 'index',
+                objectId: 'idx-old-2',
+                attribute: 'fieldIds',
+            });
+            expect(result.diffMap.has(fieldIdsKey)).toBe(false);
+        });
+
+        it('should detect index fieldIds changes when column order is changed', () => {
+            const oldIndex = createMockIndex({
+                id: 'idx-1',
+                name: 'idx_compound',
+                fieldIds: ['field-1', 'field-2'],
+            });
+            const newIndex = createMockIndex({
+                id: 'idx-1',
+                name: 'idx_compound',
+                fieldIds: ['field-2', 'field-1'],
+            });
+
+            const oldDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        indexes: [oldIndex],
+                    }),
+                ],
+            });
+            const newDiagram = createMockDiagram({
+                tables: [
+                    createMockTable({
+                        id: 'table-1',
+                        indexes: [newIndex],
+                    }),
+                ],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            const key = getDiffMapKey({
+                diffObject: 'index',
+                objectId: 'idx-1',
+                attribute: 'fieldIds',
+            });
+            expect(result.diffMap.has(key)).toBe(true);
+            const diff = result.diffMap.get(key);
+            expect(diff).toBeDefined();
+            expect(diff?.type).toBe('changed');
+            if (diff?.type === 'changed') {
+                expect(diff.oldValue).toEqual(['field-1', 'field-2']);
+                expect(diff.newValue).toEqual(['field-2', 'field-1']);
+            }
         });
     });
 
@@ -1524,6 +1777,40 @@ describe('generateDiff', () => {
             expect(result.diffMap.has('relationship-sourceTableId-rel-1')).toBe(
                 false
             );
+        });
+
+        it('should store bidirectional relationship id mapping when relationship properties change', () => {
+            const oldRelationship = createMockRelationship({
+                id: 'rel-old',
+                name: 'fk_old_name',
+                sourceTableId: 'table-1',
+                targetTableId: 'table-2',
+                sourceFieldId: 'field-1',
+                targetFieldId: 'field-2',
+            });
+            const newRelationship = createMockRelationship({
+                id: 'rel-new',
+                name: 'fk_new_name',
+                sourceTableId: 'table-1',
+                targetTableId: 'table-2',
+                sourceFieldId: 'field-1',
+                targetFieldId: 'field-2',
+            });
+
+            const oldDiagram = createMockDiagram({
+                relationships: [oldRelationship],
+            });
+            const newDiagram = createMockDiagram({
+                relationships: [newRelationship],
+            });
+
+            const result = generateDiff({
+                diagram: oldDiagram,
+                newDiagram,
+            });
+
+            expect(result.relationshipIdMap.get('rel-old')).toBe('rel-new');
+            expect(result.relationshipIdMap.get('rel-new')).toBe('rel-old');
         });
     });
 
