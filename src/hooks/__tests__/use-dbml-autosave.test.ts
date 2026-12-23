@@ -165,4 +165,41 @@ describe('useDbmlAutosave', () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it('disables autosave and shows a destructive toast when the endpoint responds with an HTTP error status', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        fetchMock.mockResolvedValue({
+            ok: false,
+            status: 500,
+            statusText: 'Internal Server Error',
+        });
+
+        const { rerender } = renderHook(() => useDbmlAutosave());
+
+        setDiagram(1);
+        rerender();
+
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(toastMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: 'DBML autosave disabled',
+                variant: 'destructive',
+            })
+        );
+        expect(warnSpy).toHaveBeenCalledWith(
+            '[dbml-autosave] disabled:',
+            expect.any(Error)
+        );
+
+        // Subsequent diagram edits should not trigger further autosaves
+        setDiagram(2);
+        rerender();
+
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(toastMock).toHaveBeenCalledTimes(1);
+    });
 });

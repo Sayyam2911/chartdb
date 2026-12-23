@@ -148,4 +148,39 @@ describe('useLocalSchemaPackages', () => {
             `/diagrams/${importedDiagram.id}`
         );
     });
+
+    it('does not leave loading state true when refreshing packages outside development mode', async () => {
+        vi.stubEnv('DEV', false);
+        try {
+            const { result } = renderHook(() => useLocalSchemaPackages());
+
+            await act(async () => {
+                await result.current.refreshPackages();
+            });
+
+            expect(result.current.isLoading).toBe(false);
+            expect(result.current.isUnavailable).toBe(true);
+            expect(result.current.packages).toEqual([]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('marks packages unavailable when the endpoint returns an HTTP error response', async () => {
+        fetchMock.mockResolvedValue({
+            ok: false,
+            status: 503,
+            json: async () => ({}),
+        });
+
+        const { result } = renderHook(() => useLocalSchemaPackages());
+
+        await act(async () => {
+            await result.current.refreshPackages();
+        });
+
+        expect(result.current.isUnavailable).toBe(true);
+        expect(result.current.packages).toEqual([]);
+        expect(result.current.isLoading).toBe(false);
+    });
 });
