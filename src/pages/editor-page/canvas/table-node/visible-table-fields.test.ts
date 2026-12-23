@@ -54,4 +54,15 @@ describe('getVisibleTableFields', () => {
     it('shows all fields when expanded', () => {
         expect(getVisibleTableFields(fields, true, new Set())).toEqual(fields);
     });
+
+    it('shows only required fields when required fields exceed the minimized limit', () => {
+        const fields = Array.from({ length: 15 }, (_, index) => ({
+            id: `field-${index}`,
+            primaryKey: index < 12,
+        }));
+
+        const visibleFields = getVisibleTableFields(fields, false, new Set());
+
+        expect(visibleFields).toEqual(fields.slice(0, 12));
+    });
 });
