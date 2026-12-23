@@ -518,5 +518,37 @@ describe('Check Constraint Validator', () => {
         it('should handle NOT with identifier', () => {
             expect(validateCheckConstraint('NOT is_deleted')).toBe(true);
         });
+
+        it('should validate check constraint expressions containing lowercase keywords', () => {
+            const lowercaseExpressions = [
+                'status is not null',
+                'is_active = true',
+                'is_deleted = false',
+            ];
+
+            const results = lowercaseExpressions.map((expr) =>
+                validateCheckConstraintWithDetails(expr)
+            );
+
+            expect(results).toEqual([
+                { isValid: true },
+                { isValid: true },
+                { isValid: true },
+            ]);
+        });
+
+        it('should validate check constraints with numbers in uppercase scientific notation', () => {
+            expect(validateCheckConstraintWithDetails('amount < 1E6')).toEqual({
+                isValid: true,
+            });
+        });
+
+        it('should validate check constraints with column names starting with an underscore', () => {
+            expect(
+                validateCheckConstraintWithDetails("_status = 'active'")
+            ).toEqual({
+                isValid: true,
+            });
+        });
     });
 });
